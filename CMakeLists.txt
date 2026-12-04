@@ -10,6 +10,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(librelay STATIC
     src/elf.cpp
+    src/utils/logger.cpp 
+    src/utils/options.cpp
 )
 
 set_target_properties(librelay PROPERTIES

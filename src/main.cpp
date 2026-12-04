@@ -1,5 +1,9 @@
 #include <elf/elf.h>
 #include <iostream>
+#include "utils/options.h"
+#include "utils/logger.h"
+
+using namespace utils::options;
 
 static void print_syscalls(const ElfManager& manager) {
     for (const SyscallInfo& sc : manager.find_syscalls()) {
@@ -13,20 +17,29 @@ static void print_syscalls(const ElfManager& manager) {
     }
 }
 
-int main() {
-    ElfManager manager;
+int main(int argc, char** argv) {
+    try {
+        Options options = parse_args(argc, argv);
+        ElfManager manager;
 
-    if (!manager.load("test")) {
-        std::cerr << "Failed to open file!" << std::endl;
+        if (!manager.load(options.input_file.c_str())) {
+            std::cerr << "Failed to open file!" << std::endl;
+            return 1;
+        }
+        if(options.debug)
+            print_syscalls(manager);
+
+        manager.change_syscall(1, 60);
+
+        if(options.debug) {
+            std::cout << "---\n";
+            print_syscalls(manager);
+        }
+
+        return 0;
+    }
+    catch (const std::exception& e) {
+        utils::logger::error(std::string(e.what()));
         return 1;
     }
-
-    print_syscalls(manager);
-
-    manager.change_syscall(1, 60);
-
-    std::cout << "---\n";
-    print_syscalls(manager);
-
-    return 0;
 }

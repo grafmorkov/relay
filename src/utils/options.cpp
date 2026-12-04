@@ -1,0 +1,98 @@
+#include "utils/options.h"
+#include "utils/logger.h"
+
+#include <unordered_map>
+
+using namespace utils::logger;
+
+namespace utils::options{
+
+    namespace {
+
+        // Apply a resolved registry entry to the options.
+        void apply_target(Options& opts, const quant::codegen::mc::TargetInfo& t) {
+            opts.target_name = t.name;
+            opts.target_arch = t.arch;
+            opts.target_os = t.os;
+            opts.target = t.target;
+        }
+
+        [[noreturn]] void fail_disabled(std::string_view name) {
+            throw std::runtime_error(
+                "Target '" + std::string(name) + "' is known but not enabled in this compiler build.\n"
+                "Enabled backends: " + quant::codegen::mc::target_names_csv(true) + "\n"
+                "Reconfigure with: cmake -B build -DQUANT_BACKENDS=\"...;" + std::string(name) + "\"");
+        }
+
+    } // namespace
+
+	Options parse_args(int argc, char** argv) {
+        	Options opts;
+
+        	std::unordered_map<std::string, Flag> flag_map = {
+            	{"--debug", Flag::Debug}
+        	};
+
+        for (int i = 1; i < argc; ++i) {
+            std::string arg = argv[i];
+
+            if (arg == "-o") {
+                if (i + 1 >= argc) {
+                    throw std::runtime_error("Option '-o' requires an output file");
+                }
+                opts.output_file = argv[++i];
+                opts.has_output = true;
+                continue;
+            }
+
+            if (arg == "--target") {
+                if (i + 1 >= argc) {
+                    throw std::runtime_error(
+                        "Option '--target' requires a value. Known targets: "
+                        + quant::codegen::mc::target_names_csv());
+                }
+                std::string value = argv[++i];
+                const auto* t = quant::codegen::mc::resolve_target(value);
+                if (t == nullptr) {
+                    throw std::runtime_error("Unknown target: '" + value
+                        + "'. Supported targets: " + quant::codegen::mc::target_names_csv());
+                }
+                if (!t->enabled()) {
+                    fail_disabled(t->name);
+                }
+                apply_target(opts, *t);
+                continue;
+            }
+
+            auto it = flag_map.find(arg);
+            if (it != flag_map.end()) {
+                switch (it->second) {
+                    case Flag::Debug: opts.debug = true; break;
+                }
+            } else {
+                if (!opts.input_file.empty()) {
+                    fatal("Multiple input files are not supported: '"
+                        + opts.input_file + "' and '" + arg + "'");
+                }
+                opts.input_file = arg;
+            }
+        }
+
+        if (opts.input_file.empty()) {
+            throw std::runtime_error("No input file provided");
+        }
+
+        // No explicit --target: use the host's native backend. Never fall
+        // back to a different backend silently.
+        if (opts.target_name.empty()) {
+            const std::string def = quant::codegen::mc::host_default_target_name();
+            const auto* t = quant::codegen::mc::resolve_target(def);
+            if (t == nullptr || !t->enabled()) {
+                fail_disabled(def + " (default)");
+            }
+            apply_target(opts, *t);
+        }
+
+        return opts;
+    }
+}
